@@ -10,6 +10,8 @@ services:
       NODE2_URL: http://node2:8002
       NODE3_URL: http://node3:8003
       KEK: ${KEK}
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_TOKEN}
     ports:
       - "8001:8001"
     depends_on:
@@ -27,6 +29,8 @@ services:
       PORT: 8002
       DATABASE_URL: ${NODE2_DATABASE_URL}
       KEK: ${KEK}
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_TOKEN}
     ports:
       - "8002:8002"
     depends_on:
@@ -44,6 +48,8 @@ services:
       PORT: 8003
       DATABASE_URL: ${NODE3_DATABASE_URL}
       KEK: ${KEK}
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_TOKEN}
     ports:
       - "8003:8003"
     depends_on:
@@ -99,11 +105,31 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+  
+  vault:
+    image: hashicorp/vault:latest
+    container_name: aegis-vault
+    ports:
+      - "127.0.0.1:8200:8200"
+    command: vault server -config=/vault/config/vault.hcl
+    volumes:
+      - vault_data:/vault/data
+      - ./vault/config:/vault/config:ro
+    cap_add:
+      - IPC_LOCK
+    networks:
+      - aegis-network
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
 volumes:
   postgres1_data:
   postgres2_data:
   postgres3_data:
+  vault_data:
 
 networks:
   aegis-network:
