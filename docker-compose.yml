@@ -1,3 +1,4 @@
+
 services:
   node1:
     build: .
@@ -7,18 +8,25 @@ services:
       NODE_ROLE: primary
       PORT: 8001
       DATABASE_URL: ${NODE1_DATABASE_URL}
-      NODE2_URL: http://node2:8002
-      NODE3_URL: http://node3:8003
-      KEK: ${KEK}
-      VAULT_ADDR: http://vault:8200
+      NODE2_URL: https://node2:8002
+      NODE3_URL: https://node3:8003
+      VAULT_ADDR: https://vault:8200
       VAULT_TOKEN: ${VAULT_TOKEN}
+      REPLICATION_TOKEN: ${REPLICATION_TOKEN}
+      TLS_CERT_PATH: /certs/node1.pem
+      TLS_KEY_PATH: /certs/node1-key.pem
+      TLS_CA_PATH: /certs/rootCA.pem
     ports:
       - "8001:8001"
+    volumes:
+      - ./certs/node1.pem:/certs/node1.pem:ro
+      - ./certs/node1-key.pem:/certs/node1-key.pem:ro
+      - ./certs/rootCA.pem:/certs/rootCA.pem:ro
     depends_on:
       postgres1:
         condition: service_healthy
     networks:
-        - aegis-network
+      - aegis-network
 
   node2:
     build: .
@@ -28,16 +36,24 @@ services:
       NODE_ROLE: replica
       PORT: 8002
       DATABASE_URL: ${NODE2_DATABASE_URL}
-      KEK: ${KEK}
-      VAULT_ADDR: http://vault:8200
+      NODE1_URL: https://node1:8001
+      VAULT_ADDR: https://vault:8200
       VAULT_TOKEN: ${VAULT_TOKEN}
+      REPLICATION_TOKEN: ${REPLICATION_TOKEN}
+      TLS_CERT_PATH: /certs/node2.pem
+      TLS_KEY_PATH: /certs/node2-key.pem
+      TLS_CA_PATH: /certs/rootCA.pem
     ports:
       - "8002:8002"
+    volumes:
+      - ./certs/node2.pem:/certs/node2.pem:ro
+      - ./certs/node2-key.pem:/certs/node2-key.pem:ro
+      - ./certs/rootCA.pem:/certs/rootCA.pem:ro
     depends_on:
       postgres2:
         condition: service_healthy
     networks:
-        - aegis-network
+      - aegis-network
 
   node3:
     build: .
@@ -47,16 +63,24 @@ services:
       NODE_ROLE: replica
       PORT: 8003
       DATABASE_URL: ${NODE3_DATABASE_URL}
-      KEK: ${KEK}
-      VAULT_ADDR: http://vault:8200
+      NODE1_URL: https://node1:8001
+      VAULT_ADDR: https://vault:8200
       VAULT_TOKEN: ${VAULT_TOKEN}
+      REPLICATION_TOKEN: ${REPLICATION_TOKEN}
+      TLS_CERT_PATH: /certs/node3.pem
+      TLS_KEY_PATH: /certs/node3-key.pem
+      TLS_CA_PATH: /certs/rootCA.pem
     ports:
       - "8003:8003"
+    volumes:
+      - ./certs/node3.pem:/certs/node3.pem:ro
+      - ./certs/node3-key.pem:/certs/node3-key.pem:ro
+      - ./certs/rootCA.pem:/certs/rootCA.pem:ro
     depends_on:
       postgres3:
         condition: service_healthy
     networks:
-        - aegis-network
+      - aegis-network
 
   postgres1:
     image: postgres:13
@@ -73,7 +97,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-      
+
   postgres2:
     image: postgres:13
     environment:
@@ -101,11 +125,11 @@ services:
     networks:
       - aegis-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U miles -d aegis"]      
+      test: ["CMD-SHELL", "pg_isready -U miles -d aegis"]
       interval: 5s
       timeout: 5s
       retries: 5
-  
+
   vault:
     image: hashicorp/vault:latest
     container_name: aegis-vault
@@ -115,12 +139,17 @@ services:
     volumes:
       - vault_data:/vault/data
       - ./vault/config:/vault/config:ro
+      - ./certs/vault.pem:/vault/tls/vault.pem:ro
+      - ./certs/vault-key.pem:/vault/tls/vault-key.pem:ro
+      - ./certs/rootCA.pem:/vault/tls/rootCA.pem:ro
     cap_add:
       - IPC_LOCK
     networks:
       - aegis-network
     healthcheck:
-      test: ["CMD", "vault", "status"]
+      test:
+        - CMD-SHELL
+        - VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/vault/tls/rootCA.pem vault status
       interval: 5s
       timeout: 5s
       retries: 5
@@ -134,4 +163,3 @@ volumes:
 networks:
   aegis-network:
     driver: bridge
-

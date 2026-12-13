@@ -1,15 +1,36 @@
+
 use axum::Json;
 use sqlx::PgPool;
-use uuid::Uuid;
 
-use crate::{crypto::encryption::{self, decrypt_secret}, database::secrets::{insert_secret, select_secret}, models::secret::{CreateSecretRequest, CreateSecretResponse, GetSecretResponse, Secret}};
+use crate::{
+    crypto::encryption::{self, decrypt_secret},
+    services::vault_client::VaultClient,
+    database::secrets::{
+        insert_secret,
+        insert_replication_record,
+        select_secret,
+    },
+    models::secret::{
+        CreateSecretRequest,
+        CreateSecretResponse,
+        GetSecretResponse,
+        Secret,
+    },
+};
 
-pub async fn create_secret(pool: &PgPool, Json(payload): Json<CreateSecretRequest>) -> CreateSecretResponse{
-    let secret_id = Uuid::new_v4();
+pub async fn create_secret(
+    pool: &PgPool,
+    vault: &VaultClient,
+    Json(payload): Json<CreateSecretRequest>,
+) -> Result<CreateSecretResponse, anyhow::Error> {
+    let secret_id = uuid::Uuid::new_v4();
 
-    let key = encryption::generate_key();
-
-    let encrypted_data = encryption::encrypt_secret(&payload.value, &key).expect("Failed to encrypt secret");
+    // Encrypt the secret using Vault-generated DEK.
+    let encrypted_data = encryption::encrypt_secret(
+        &payload.value,
+        vault,
+    )
+    .await?;
 
     let secret = Secret {
         id: secret_id,
@@ -20,23 +41,41 @@ pub async fn create_secret(pool: &PgPool, Json(payload): Json<CreateSecretReques
         dek_nonce: encrypted_data.dek_nonce,
     };
 
-    insert_secret(&pool, &secret).await.expect("Failed to insert secret into database");
+    // Convert the encrypted record into JSON.
+    let json_payload = serde_json::to_value(&secret)?;
 
-    CreateSecretResponse {
+    // Insert the secret and replication record atomically.
+    let mut transaction = pool.begin().await?;
+
+    insert_secret(&mut *transaction, &secret).await?;
+
+    insert_replication_record(
+        &mut *transaction,
+        secret_id,
+        &json_payload,
+    )
+    .await?;
+
+    transaction.commit().await?;
+
+    Ok(CreateSecretResponse {
         id: secret_id,
         name: payload.name,
-    }
-}
-
-pub async fn retrieve_secret(pool: &PgPool, name: String,) -> Result<GetSecretResponse, anyhow::Error> {
-    let secret_name = name;
-    let secret = select_secret(pool, &secret_name).await?;
-
-    let decrypted_secret = decrypt_secret(&secret)?;
-
-    Ok(GetSecretResponse {
-        name: secret_name,
-        secret: decrypted_secret,
     })
 }
 
+pub async fn retrieve_secret(
+    pool: &PgPool,
+    vault: &VaultClient,
+    name: String,
+) -> Result<GetSecretResponse, anyhow::Error> {
+    let secret = select_secret(pool, &name).await?;
+
+    // Vault unwraps the DEK before AES decrypts the secret.
+    let decrypted_secret = decrypt_secret(&secret, vault).await?;
+
+    Ok(GetSecretResponse {
+        name,
+        secret: decrypted_secret,
+    })
+}

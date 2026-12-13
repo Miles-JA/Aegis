@@ -20,7 +20,7 @@ pub struct GetSecretResponse {
     pub secret: String,
 }
 
-#[derive(FromRow)]
+#[derive(FromRow, Serialize, Deserialize)]
 pub struct Secret {
     pub id: Uuid,
     pub name: String,
@@ -28,4 +28,9 @@ pub struct Secret {
     pub nonce: [u8; 12],
     pub encrypted_dek: Vec<u8>,
     pub dek_nonce: [u8; 12],
+}
+
+#[derive(Deserialize)]
+pub struct ReplicationRequest {
+    pub record: Secret,
 }

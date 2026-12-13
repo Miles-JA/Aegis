@@ -1,3 +1,4 @@
+
 FROM rust:latest AS builder
 
 WORKDIR /app
@@ -11,6 +12,10 @@ RUN cargo build --release
 FROM debian:trixie-slim
 
 WORKDIR /app
+
+# Install CA certificates for Reqwest
+RUN apt-get update && apt-get install -y ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /app/target/release/aegis /app/aegis
 COPY --from=builder /app/migrations app/migrations
